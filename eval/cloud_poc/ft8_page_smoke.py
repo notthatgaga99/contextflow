@@ -39,6 +39,8 @@ def run(project: str = DEFAULT_PROJECT, region: str = DEFAULT_REGION) -> dict:
     text = page if isinstance(page, str) else json.dumps(page)
     check("page_ok", code == 200 and "ContextFlow" in text, f"status={code}")
     check("prior_import_offered", "Import paused" in text and "/catalog/match" in text, "")
+    check("prior_not_now", "Not now" in text and "priorMuted" in text, "")
+    check("kept_chip", "Kept " in text and "/retract" in text, "")
     out["ok"] = all(c["ok"] for c in checks)
     return out
 
