@@ -11,6 +11,27 @@ from app.agent.tool_loop import run_bound_tool_loop
 from app.kernel.bind_api import bind_and_expose
 
 
+def kept_rows(extract, *, limit: int = 3) -> list[dict[str, str]]:
+    """Newly asserted lines only. A retry of the same turn is not shown again."""
+    if extract is None or getattr(extract, "idempotent_retry", False):
+        return []
+    rows: list[dict[str, str]] = []
+    for item in list(getattr(extract, "items", None) or []):
+        if getattr(item, "status", "") != "asserted":
+            continue
+        text = str(getattr(item, "text", "") or "").strip()
+        if not text or not getattr(item, "id", None):
+            continue
+        rows.append({
+            "id": str(item.id),
+            "kind": str(getattr(item, "kind", "") or ""),
+            "text": text[:160],
+        })
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 def run_agent_turn(
     store,
     extractor,
@@ -95,4 +116,6 @@ def run_agent_turn(
     out["timeline"] = timeline
     out["tools"] = tool_runs
     out["patches_committed"] = patches_committed
+    extract = getattr(kernel, "extract", None) if kernel is not None else None
+    out["kept"] = kept_rows(extract)
     return out

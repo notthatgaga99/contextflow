@@ -12,6 +12,8 @@ from app.context.working_set import WorkingContextBuilder
 from app.memory.catalog import catalog_backend, create_catalog
 from app.memory.extractor import LlmMemoryExtractor, MockMemoryExtractor
 from app.memory.import_rollup import import_rollup_workstreams
+from app.memory.store import DuplicateTurnError
+from app.models.memory import MemoryPatch
 from app.memory.tenant import TenantError, note_owner, owner_of, resolve_user_key
 from app.memory.rollup import build_conversation_rollup
 from app.memory.sessions import ConversationStore
@@ -77,6 +79,12 @@ class TurnIn(BaseModel):
     conversation_id: str = Field(..., min_length=1, max_length=128)
     message: str = Field(..., min_length=1, max_length=8000)
     turn: int = Field(..., ge=0, le=1_000_000)
+    user_key: str = Field(default="local", max_length=128)
+
+
+class RetractIn(BaseModel):
+    """User dropped a kept line. One item, no dialog."""
+    turn: int = Field(default=0, ge=0, le=1_000_000)
     user_key: str = Field(default="local", max_length=128)
 
 
@@ -445,6 +453,44 @@ def list_tasks(
             "last_active_turn": t.last_active_turn,
         })
     return {"conversation_id": conversation_id, "tasks": out, "demo_only": DEMO_ONLY}
+
+
+@app.post("/conversations/{conversation_id}/memory/{item_id}/retract")
+def retract_memory(
+    conversation_id: str,
+    item_id: str,
+    body: RetractIn,
+    request: Request,
+):
+    """Drop one asserted line. Silence is consent to keep it."""
+    uk = _user_key(request, body.user_key)
+    cid = conversation_id.strip()
+    _claim_tenant(cid, uk)
+    try:
+        mem = store.memory_store(cid)
+        writer = store.writer(cid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    item = mem.get(item_id)
+    if item is None or item.status != "asserted":
+        raise HTTPException(status_code=404, detail="memory_not_current")
+    patch = MemoryPatch(
+        kind=item.kind,
+        text=item.text,
+        source_turn=body.turn,
+        workstream_id=item.workstream_id,
+        referent_id=item.referent_id,
+        action="retract",
+        retract_id=item.id,
+        proposer="user",
+    )
+    try:
+        result = writer.commit([patch], turn=body.turn)
+    except DuplicateTurnError as exc:
+        raise HTTPException(status_code=409, detail="turn_already_committed") from exc
+    if not result.ok:
+        raise HTTPException(status_code=400, detail={"error": "retract_failed", "errors": result.errors})
+    return {"ok": True, "id": item_id, "status": "retracted"}
 
 
 @app.get("/conversations/{conversation_id}/memory")
