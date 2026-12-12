@@ -56,7 +56,8 @@ def _rank_key(item: MemoryItem) -> tuple:
 
 def _ruled_out_lines(store: MemoryStore, workstream_id: str, *, limit: int = 3) -> list[str]:
     """Guesses a later correction replaced, newest first. Retracted corrections drop out."""
-    items = store.historical(workstream_id)
+    reader = getattr(store, "historical", None)
+    items = reader(workstream_id) if callable(reader) else []
     by_id = {i.id: i for i in items}
     guesses = [
         i for i in items

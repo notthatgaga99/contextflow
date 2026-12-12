@@ -25,9 +25,39 @@ def load_cases(path: Path | None = None) -> list[dict]:
     return rows
 
 
-def detect(_store, _case) -> dict | None:
-    """Stub. Later slices replace this. Abstain until a detector exists."""
-    return None
+def detect(_store, case) -> dict | None:
+    """Score the case text with the deterministic linker. Abstain is a real answer."""
+    from app.memory.rollup import WorkstreamRollup
+    from app.memory.weave import document_frequency, find_link
+
+    built = []
+    for chat in case["chats"]:
+        text = " ".join(str(m) for m in chat["turns"])
+        built.append((
+            chat["cid"],
+            WorkstreamRollup(
+                workstream_id=str(chat["cid"]),
+                title=" ".join(text.split()[:6]),
+                goal=text,
+                status="active",
+                open_loops=list(chat["turns"]),
+            ),
+        ))
+    probe = case["probe"]["cid"]
+    bound = next(ws for cid, ws in built if cid == probe)
+    others = [(cid, ws) for cid, ws in built if cid != probe]
+    hops = [bound] + [ws for _, ws in others]
+    link = find_link(
+        bound, others,
+        df=document_frequency(hops),
+        n_docs=max(len(hops), 2),
+    )
+    if link is None:
+        return None
+    return {
+        "text": f"{link.there_text} {link.here_text}",
+        "evidence": [link.here_text, link.there_text],
+    }
 
 
 def _replay(cases: list[dict]):
@@ -103,10 +133,11 @@ def main() -> int:
     OUT_DEFAULT.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
     print(f"wrote={OUT_DEFAULT}", flush=True)
-    # W0: the stub abstains, so precision is undefined and every look-alike stays quiet.
-    # A later slice that replaces detect() should judge its own pass mark from this JSON.
-    stub_ok = result["precision"] is None and result["abstain_on_none"] == 1.0
-    return 0 if stub_ok else 0 if result["detector"] != "detect" else 1
+    # Quiet on look-alikes, and precise when it speaks. A stub (nothing surfaced)
+    # still passes: precision is undefined and abstain_on_none is 1.
+    precise = result["precision"] is None or result["precision"] >= 0.8
+    quiet = result["abstain_on_none"] == 1.0 and result["evidence_ok"] == 1.0
+    return 0 if precise and quiet else 1
 
 
 if __name__ == "__main__":

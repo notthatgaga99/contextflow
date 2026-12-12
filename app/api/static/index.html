@@ -236,6 +236,7 @@ Tools never replace the frozen binder.</div>
           <span id="priorText">Prior chat</span>
           <button class="chip-btn" type="button" id="priorDismiss">Not now</button>
           <button class="chip-btn" type="button" id="priorForget">Forget</button>
+          <button class="chip-btn" type="button" id="priorOpen" hidden>Open</button>
           <button class="chip-btn" type="button" id="priorImport">Import paused</button>
         </div>
         <div class="composer">
@@ -293,6 +294,7 @@ Tools never replace the frozen binder.</div>
     let turn = 1, busy = false, deepIdx = 0, playing = false, lastTaskId = null, autoTools = true;
     let priorSource = null;
     let priorMuted = false;
+    let weaveOpen = null;
     const settledPrior = new Set();
     let memoryCache = null, toolsCatalog = [];
 
@@ -523,11 +525,50 @@ Tools never replace the frozen binder.</div>
     }
     function hidePrior() {
       priorSource = null;
+      weaveOpen = null;
       document.getElementById("priorBar").hidden = true;
+      document.getElementById("priorOpen").hidden = true;
+      document.getElementById("priorImport").hidden = false;
+      document.getElementById("priorForget").hidden = false;
+    }
+    function showWeave(link) {
+      weaveOpen = link;
+      priorSource = link.there_cid;
+      const title = link.there_title || link.there_cid;
+      document.getElementById("priorText").textContent =
+        "Connects to · " + title + ": \"" + link.there_text + "\" ↔ \"" + link.here_text + "\"";
+      document.getElementById("priorImport").hidden = true;
+      document.getElementById("priorForget").hidden = true;
+      document.getElementById("priorOpen").hidden = false;
+      document.getElementById("priorBar").hidden = false;
+    }
+    async function suggestWeave() {
+      try {
+        const r = await fetch(
+          "/conversations/" + encodeURIComponent(conversationId) + "/weave?user_key=local"
+        );
+        if (!r.ok) return false;
+        const link = (await r.json()).link;
+        if (!link) return false;
+        showWeave(link);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    async function openWeave() {
+      if (!weaveOpen) return;
+      if (weaveOpen.there_cid === conversationId) {
+        hidePrior();
+        await inspectThread(weaveOpen.there_wid);
+        return;
+      }
+      await importPrior();
     }
     async function suggestPrior(text) {
       hidePrior();
       if (priorMuted) return;
+      if (await suggestWeave()) return;
       const q = (text || "").trim().slice(0, 240);
       if (!q) return;
       try {
@@ -670,6 +711,7 @@ Tools never replace the frozen binder.</div>
       e.target.textContent = "Auto-tools: " + (autoTools ? "on" : "off");
     };
     document.getElementById("priorImport").onclick = () => importPrior();
+    document.getElementById("priorOpen").onclick = () => openWeave();
     document.getElementById("priorDismiss").onclick = () => dismissPrior();
     document.getElementById("priorForget").onclick = () => forgetPrior();
     document.getElementById("newChat").onclick = () => {

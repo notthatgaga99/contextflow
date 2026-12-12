@@ -35,9 +35,8 @@ def test_cases_parse_and_cover_lookalikes():
         json.dumps(case)
 
 
-def test_stub_detector_abstains():
+def test_detector_stays_quiet_on_lookalikes_and_precise():
     result = run()
-    assert result["precision"] is None
+    assert result["precision"] is None or result["precision"] >= 0.8
     assert result["abstain_on_none"] == 1.0
     assert result["evidence_ok"] == 1.0
-    assert result["surfaced"] == 0

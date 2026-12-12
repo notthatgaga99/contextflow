@@ -23,6 +23,7 @@ from app.memory.tenant import (
     resolve_user_key,
 )
 from app.memory.rollup import build_conversation_rollup
+from app.memory.weave import document_frequency, find_link, workstream_from_dict
 from app.memory.sessions import ConversationStore
 from app.obs import correlation_id, decision_event, emit_decision
 from app.kernel.bind_api import bind_and_expose, resolve_llm_mode
@@ -681,6 +682,47 @@ def conversation_rollup(
     out["demo_only"] = DEMO_ONLY
     out["memory_backend"] = MEMORY_BACKEND
     return out
+
+
+@app.get("/conversations/{conversation_id}/weave")
+def weave_conversation(
+    conversation_id: str,
+    request: Request,
+    user_key: str = Query(default="local", max_length=128),
+):
+    """One evidenced link, or nothing. Reads only. Never imports."""
+    uk = _user_key(request, user_key)
+    cid = conversation_id.strip()
+    _read_tenant(request, cid, uk)
+    try:
+        eng = store.engine(cid)
+        mem = store.memory_store(cid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    roll = build_conversation_rollup(eng.reg, mem, conversation_id=cid)
+    if not roll.workstreams:
+        return {"link": None, "conversation_id": cid}
+    bound = roll.workstreams[0]
+    others: list[tuple[str, object]] = [
+        (cid, ws) for ws in roll.workstreams[1:]
+    ]
+    for entry in catalog.list(user_key=uk):
+        other_cid = entry.conversation_id
+        if other_cid == cid or _conversation_forgotten(other_cid):
+            continue
+        for raw in (entry.rollup or {}).get("workstreams") or []:
+            if isinstance(raw, dict):
+                others.append((other_cid, workstream_from_dict(raw)))
+    hops = [bound] + [ws for _, ws in others]
+    link = find_link(
+        bound, others,
+        df=document_frequency(hops),
+        n_docs=max(len(hops), 2),
+    )
+    return {
+        "link": None if link is None else link.to_dict(),
+        "conversation_id": cid,
+    }
 
 
 @app.post("/conversations/{conversation_id}/archive")

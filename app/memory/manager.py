@@ -50,6 +50,9 @@ class _AssertedView:
             return list(self._items)
         return [i for i in self._items if (i.workstream_id or "") == workstream_id]
 
+    def historical(self, workstream_id: str | None = None) -> list[MemoryItem]:
+        return []
+
 
 @dataclass
 class PlaneSlice:
@@ -253,7 +256,8 @@ class MemoryManager:
                 if t is not None:
                     open_tasks.append(t)
 
-        proj = self.builder.project(task, referent_id, _AssertedView(items), open_tasks)
+        source = getattr(self.port, "store", None) or _AssertedView(items)
+        proj = self.builder.project(task, referent_id, source, open_tasks)
         notation = build_compact_notation(
             task,
             referent_id=referent_id,

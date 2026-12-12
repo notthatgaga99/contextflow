@@ -28,6 +28,7 @@ class WorkstreamRollup:
     entities: list[str] = field(default_factory=list)
     procedures: list[str] = field(default_factory=list)
     ruled_out: list[str] = field(default_factory=list)
+    slots: list[dict] = field(default_factory=list)
     last_active_turn: int = 0
     mention_turn: int = 0
     item_count: int = 0
@@ -118,6 +119,11 @@ def build_conversation_rollup(
                 entities=list(proj.entities),
                 procedures=list(proj.procedures)[:3],
                 ruled_out=list(getattr(proj, "ruled_out", []) or [])[:3],
+                slots=[
+                    {"id": i.id, "slot": i.slot, "text": i.text}
+                    for i in store.asserted(t.id)
+                    if i.slot and (i.text or "").strip()
+                ],
                 last_active_turn=t.last_active_turn,
                 mention_turn=t.mention_turn,
                 item_count=len(proj.item_ids),
