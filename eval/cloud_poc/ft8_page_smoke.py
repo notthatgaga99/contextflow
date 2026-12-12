@@ -41,6 +41,7 @@ def run(project: str = DEFAULT_PROJECT, region: str = DEFAULT_REGION) -> dict:
     check("prior_import_offered", "Import paused" in text and "/catalog/match" in text, "")
     check("prior_not_now", "Not now" in text and "priorMuted" in text, "")
     check("kept_chip", "Kept " in text and "/retract" in text, "")
+    check("prior_forget", 'id="priorForget"' in text and "/forget" in text, "")
     out["ok"] = all(c["ok"] for c in checks)
     return out
 
