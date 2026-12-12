@@ -7,6 +7,7 @@ from typing import Optional
 ITEM_KINDS = frozenset({
     "fact", "decision", "constraint", "entity", "preference", "event", "correction",
     "procedure",  # how-to / skill / playbook — procedural plane
+    "hypothesis",  # a guess later ruled out by a correction on the same slot
 })
 ITEM_STATUSES = frozenset({"asserted", "superseded", "retracted"})
 ITEM_PROPOSERS = frozenset({"user", "extractor", "system"})

@@ -158,6 +158,16 @@ class MemoryWriter:
                                         "valid_to_turn": p.source_turn,
                                         "version": old.version + 1})
                 batch.append(updated)
+                # Dropping the correction puts the guess it replaced back in play.
+                for prior in self.store.historical(old.workstream_id):
+                    if prior.status == "superseded" and prior.superseded_by == old.id:
+                        batch.append(MemoryItem(**{
+                            **prior.to_dict(),
+                            "status": "asserted",
+                            "superseded_by": None,
+                            "valid_to_turn": None,
+                            "version": prior.version + 1,
+                        }))
                 continue
             target = self._supersede_target(p)
             if (

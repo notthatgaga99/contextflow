@@ -142,7 +142,8 @@ class Engine:
                 if (
                     notation.decisions or notation.constraints
                     or notation.facts or notation.entities
-                    or notation.procedures or notation.memory_item_ids
+                    or notation.procedures or notation.ruled_out
+                    or notation.memory_item_ids
                 ):
                     extra = notation.compiler_extras()
         pkg = self.compiler.build(

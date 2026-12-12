@@ -42,6 +42,7 @@ class WorkingSetProjection:
     facts: list[str] = field(default_factory=list)
     entities: list[str] = field(default_factory=list)
     procedures: list[str] = field(default_factory=list)
+    ruled_out: list[str] = field(default_factory=list)
     item_ids: list[str] = field(default_factory=list)
     recent_changes: list[str] = field(default_factory=list)
     excluded_workstreams: list[str] = field(default_factory=list)
@@ -51,6 +52,26 @@ def _rank_key(item: MemoryItem) -> tuple:
     """Higher is better: recent first, slotted before unslotted, stable id."""
     slotted = 1 if (item.slot or "").strip() else 0
     return (item.source_turn, slotted, item.id)
+
+
+def _ruled_out_lines(store: MemoryStore, workstream_id: str, *, limit: int = 3) -> list[str]:
+    """Guesses a later correction replaced, newest first. Retracted corrections drop out."""
+    items = store.historical(workstream_id)
+    by_id = {i.id: i for i in items}
+    guesses = [
+        i for i in items
+        if i.kind == "hypothesis" and i.status == "superseded"
+    ]
+    guesses.sort(key=lambda i: (i.source_turn, i.id), reverse=True)
+    lines: list[str] = []
+    for guess in guesses:
+        later = by_id.get(guess.superseded_by or "")
+        if later is None or later.status != "asserted":
+            continue
+        lines.append(f"{guess.text} — {later.text}")
+        if len(lines) >= limit:
+            break
+    return lines
 
 
 def _take_ranked(items: list[MemoryItem], limit: int) -> list[MemoryItem]:
@@ -131,6 +152,7 @@ class WorkingContextBuilder:
         proj.recent_changes = [
             f"{i.kind}:{i.text}" for i in by_turn[: max(0, lim.max_recent_changes)]
         ]
+        proj.ruled_out = _ruled_out_lines(store, task.id)
         return proj
 
     def missing_required(self, proj: WorkingSetProjection, required: list[str]) -> list[str]:

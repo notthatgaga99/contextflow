@@ -33,6 +33,7 @@ class CompactNotation:
     facts: list[str] = field(default_factory=list)  # merged asserted + relevant
     entities: list[str] = field(default_factory=list)
     procedures: list[str] = field(default_factory=list)
+    ruled_out: list[str] = field(default_factory=list)
     asserted_facts: list[str] = field(default_factory=list)
     relevant_facts: list[str] = field(default_factory=list)
     recent_changes: list[str] = field(default_factory=list)
@@ -53,6 +54,7 @@ class CompactNotation:
             "relevant_facts": list(self.facts),
             "relevant_entities": list(self.entities),
             "procedures": list(self.procedures),
+            "ruled_out": list(self.ruled_out),
             "excluded_workstreams": list(self.excluded_workstreams),
             "memory_item_ids": list(self.memory_item_ids),
             "recent_changes": list(self.recent_changes),
@@ -73,6 +75,8 @@ class CompactNotation:
             lines.append("PROCEDURAL: " + "; ".join(self.procedures))
         if self.decisions:
             lines.append("DECISIONS: " + "; ".join(self.decisions))
+        if self.ruled_out:
+            lines.append("RULED OUT: " + "; ".join(self.ruled_out))
         if self.constraints:
             lines.append("CONSTRAINTS: " + "; ".join(self.constraints))
         # Prefer split labels when relevant enrich happened; else plain FACTS.
@@ -100,6 +104,7 @@ def build_compact_notation(
     facts = list(projection.facts)
     # How-tos only — goal/loops already exposed as GOAL / SELECTED LOOP.
     procedures = list(getattr(projection, "procedures", []) or [])
+    ruled_out = list(getattr(projection, "ruled_out", []) or [])
     return CompactNotation(
         workstream_id=task.id,
         title=task.title or task.id,
@@ -111,6 +116,7 @@ def build_compact_notation(
         facts=facts,
         entities=list(projection.entities),
         procedures=procedures,
+        ruled_out=ruled_out,
         asserted_facts=list(facts),
         relevant_facts=[],
         recent_changes=list(projection.recent_changes),

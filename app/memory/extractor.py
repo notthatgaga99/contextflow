@@ -342,6 +342,80 @@ _PICK_COLOR_DRESS_RE = re.compile(
 )
 
 
+def _hypothesis_slot(text: str) -> str:
+    toks = re.findall(r"[a-z0-9]+", (text or "").lower())[:3]
+    return "hyp:" + "_".join(toks or ["x"])
+
+
+_HYPOTHESIS_RE = re.compile(
+    r"(?is)^\s*(?:hypothesis:\s*|maybe it'?s\s+|i think it'?s\s+)(.+?)\s*$"
+)
+_RULED_OUT_SIGNAL_RE = re.compile(r"(?is)^correction\b|\bruled out\b|\bit isn'?t\b")
+
+
+def try_parse_hypothesis(
+    message: str,
+    *,
+    focus_workstream_id: str | None = None,
+) -> dict | None:
+    """A stated guess. Slot is the key a later correction replaces."""
+    if _RULED_OUT_SIGNAL_RE.search(message or ""):
+        return None
+    m = _HYPOTHESIS_RE.match(message or "")
+    if not m or not focus_workstream_id:
+        return None
+    text = " ".join(m.group(1).split())
+    if not text:
+        return None
+    return {
+        "kind": "hypothesis",
+        "text": text,
+        "workstream_id": focus_workstream_id,
+        "slot": _hypothesis_slot(text),
+        "action": "assert",
+    }
+
+
+def try_parse_ruled_out_correction(
+    message: str,
+    *,
+    asserted: list[MemoryItem],
+    focus_workstream_id: str | None = None,
+) -> dict | None:
+    """Replace the hop's current guess. Same slot, so the writer supersedes it."""
+    if not _RULED_OUT_SIGNAL_RE.search(message or ""):
+        return None
+    guesses = [
+        i for i in asserted
+        if i.kind == "hypothesis" and i.status == "asserted" and i.slot
+        and (not focus_workstream_id or i.workstream_id == focus_workstream_id)
+    ]
+    if not guesses:
+        return None
+    msg = (message or "").lower()
+
+    def mentioned(item: MemoryItem) -> bool:
+        text = (item.text or "").lower()
+        if text and text in msg:
+            return True
+        tail = " ".join(re.findall(r"[a-z0-9]+", text)[-3:])
+        return bool(tail) and tail in msg
+
+    named = [i for i in guesses if mentioned(i)]
+    guess = named[-1] if named else (guesses[-1] if len(guesses) == 1 else None)
+    if guess is None:
+        return None
+    body = re.sub(r"(?is)^\s*correction:\s*", "", message or "").strip()
+    body = " ".join(body.split())
+    return {
+        "kind": "correction",
+        "text": f"{body} (not {guess.text})",
+        "workstream_id": guess.workstream_id,
+        "slot": guess.slot,
+        "action": "assert",
+    }
+
+
 def try_parse_initial_color_decision(
     message: str,
     *,
@@ -595,6 +669,21 @@ class LlmMemoryExtractor:
         notes: list[str] = []
         deterministic: list[MemoryPatch] = []
         for label, parser in (
+            (
+                "deterministic_hypothesis",
+                lambda: try_parse_hypothesis(
+                    req.message,
+                    focus_workstream_id=req.focus_workstream_id,
+                ),
+            ),
+            (
+                "deterministic_ruled_out",
+                lambda: try_parse_ruled_out_correction(
+                    req.message,
+                    asserted=req.asserted_items,
+                    focus_workstream_id=req.focus_workstream_id,
+                ),
+            ),
             (
                 "deterministic_correction",
                 lambda: try_parse_color_correction(

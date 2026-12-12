@@ -36,6 +36,7 @@ class ContextCompiler:
         relevant_facts: list[str] | None = None,
         relevant_entities: list[str] | None = None,
         procedures: list[str] | None = None,
+        ruled_out: list[str] | None = None,
         excluded_workstreams: list[str] | None = None,
         memory_item_ids: list[str] | None = None,
         recent_changes: list[str] | None = None,
@@ -62,6 +63,7 @@ class ContextCompiler:
             relevant_facts=list(relevant_facts if relevant_facts is not None else a.entities),
             relevant_entities=list(relevant_entities or []),
             procedures=list(procedures or []),
+            ruled_out=list(ruled_out or []),
             excluded_workstreams=list(excluded_workstreams or []),
             memory_item_ids=list(memory_item_ids or []),
             recent_changes=list(recent_changes or []),
@@ -174,6 +176,8 @@ class ContextCompiler:
                 lines.append("PROCEDURAL: " + "; ".join(pkg.procedures))
             if pkg.active_decisions:
                 lines.append("DECISIONS: " + "; ".join(pkg.active_decisions))
+            if pkg.ruled_out:
+                lines.append("RULED OUT: " + "; ".join(pkg.ruled_out))
             if pkg.active_constraints:
                 lines.append("CONSTRAINTS: " + "; ".join(pkg.active_constraints))
             if pkg.relevant_facts:
@@ -206,6 +210,8 @@ class ContextCompiler:
                 lines.append("PROCEDURAL: " + "; ".join(pkg.procedures))
             if pkg.active_decisions:
                 lines.append("DECISIONS: " + "; ".join(pkg.active_decisions))
+            if pkg.ruled_out:
+                lines.append("RULED OUT: " + "; ".join(pkg.ruled_out))
             if pkg.active_constraints:
                 lines.append("CONSTRAINTS: " + "; ".join(pkg.active_constraints))
             if pkg.relevant_facts:

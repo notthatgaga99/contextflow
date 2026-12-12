@@ -173,4 +173,5 @@ python -m eval.weave.run                                          # after W0
 
 | Slice | Date | Commit | Numbers | Note |
 |---|---|---|---|---|
-| W0 | 2026-12-12 | this commit | n=28, precision undefined, recall 0, abstain_on_none 1.0, evidence_ok 1.0 | Stub detector abstains. 6 ruled_out, 6 link, 5 tension, 5 recurrence, 6 none. |
+| W0 | 2026-12-12 | 9c1ba8e | n=28, precision undefined, recall 0, abstain_on_none 1.0, evidence_ok 1.0 | Stub detector abstains. 6 ruled_out, 6 link, 5 tension, 5 recurrence, 6 none. |
+| W1 | 2026-12-12 | this commit | gold ruled_out surfaced >= 5/6; leak test 0 | Hypothesis plus same-slot correction. Retract restores the guess. |
