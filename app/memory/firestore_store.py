@@ -161,7 +161,35 @@ class FirestoreMemoryStore:
             raise ValueError("conversation_tenant_mismatch")
         try:
             self._writes += 1
-            self._tenant_ref().set({"user_key": key, "conversation_id": self.conversation_id})
+            self._tenant_ref().set({
+                "user_key": key,
+                "conversation_id": self.conversation_id,
+                "forgotten": self.is_forgotten(),
+            })
+        except Exception as exc:
+            raise StorageError(f"firestore_tenant_write_failed:{exc}") from exc
+
+    def is_forgotten(self) -> bool:
+        try:
+            self._reads += 1
+            snap = self._tenant_ref().get()
+            if not snap.exists:
+                return False
+            return bool((snap.to_dict() or {}).get("forgotten"))
+        except StorageError:
+            raise
+        except Exception as exc:
+            raise StorageError(f"firestore_tenant_read_failed:{exc}") from exc
+
+    def mark_forgotten(self) -> None:
+        """Out of the catalog. user_key stays so another tenant cannot claim the chat."""
+        try:
+            self._writes += 1
+            self._tenant_ref().set({
+                "user_key": self.tenant_key() or "",
+                "conversation_id": self.conversation_id,
+                "forgotten": True,
+            })
         except Exception as exc:
             raise StorageError(f"firestore_tenant_write_failed:{exc}") from exc
 

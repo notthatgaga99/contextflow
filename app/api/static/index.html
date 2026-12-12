@@ -235,6 +235,7 @@ Tools never replace the frozen binder.</div>
         <div class="prior" id="priorBar" hidden>
           <span id="priorText">Prior chat</span>
           <button class="chip-btn" type="button" id="priorDismiss">Not now</button>
+          <button class="chip-btn" type="button" id="priorForget">Forget</button>
           <button class="chip-btn" type="button" id="priorImport">Import paused</button>
         </div>
         <div class="composer">
@@ -580,6 +581,29 @@ Tools never replace the frozen binder.</div>
       priorMuted = true;
       hidePrior();
     }
+    async function forgetPrior() {
+      if (!priorSource || busy) return;
+      const src = priorSource;
+      err.hidden = true;
+      setBusy(true);
+      try {
+        const r = await fetch(
+          "/conversations/" + encodeURIComponent(src) + "/forget",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user_key: "local" })
+          }
+        );
+        const j = await r.json();
+        if (!r.ok) throw new Error((j.detail && JSON.stringify(j.detail)) || ("HTTP " + r.status));
+        settledPrior.add(src);
+        hidePrior();
+      } catch (e) {
+        err.hidden = false;
+        err.textContent = String(e.message || e);
+      } finally { setBusy(false); }
+    }
     function showKept(items) {
       const rows = (items || []).slice(0, 3).filter(i => i && i.id && i.text);
       if (!rows.length) return;
@@ -647,6 +671,7 @@ Tools never replace the frozen binder.</div>
     };
     document.getElementById("priorImport").onclick = () => importPrior();
     document.getElementById("priorDismiss").onclick = () => dismissPrior();
+    document.getElementById("priorForget").onclick = () => forgetPrior();
     document.getElementById("newChat").onclick = () => {
       playing = false; deepIdx = 0; turn = 1; lastTaskId = null; memoryCache = null;
       settledPrior.clear();

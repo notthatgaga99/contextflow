@@ -116,6 +116,17 @@ class FirestoreConversationCatalog:
         n = self.max_entries if limit is None else max(1, limit)
         return items[:n]
 
+    def forget(self, conversation_id: str, *, user_key: str = "local") -> bool:
+        """Drop one rollup document. Other conversations for this user stay."""
+        uk = (user_key or "local").strip() or "local"
+        cid = (conversation_id or "").strip()
+        ref = self._entry_ref(uk, cid)
+        snap = ref.get()
+        if not snap.exists:
+            return False
+        ref.delete()
+        return True
+
     def get(
         self,
         conversation_id: str,

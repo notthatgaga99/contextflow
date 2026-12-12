@@ -50,6 +50,7 @@ class InMemoryMemoryStore:
         self._last_item_ids: tuple[str, ...] = ()
         self._last_keys: tuple[str, ...] = ()
         self._tenant_key: str | None = None
+        self._forgotten = False
 
     def tenant_key(self) -> str | None:
         """Process-local owner. Firestore stores the same fact on meta/tenant."""
@@ -62,6 +63,13 @@ class InMemoryMemoryStore:
         if self._tenant_key and self._tenant_key != key:
             raise ValueError("conversation_tenant_mismatch")
         self._tenant_key = key
+
+    def is_forgotten(self) -> bool:
+        return self._forgotten
+
+    def mark_forgotten(self) -> None:
+        """Out of the catalog. The owner stamp stays."""
+        self._forgotten = True
 
     def namespace_version(self) -> int:
         return self._version

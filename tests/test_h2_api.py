@@ -115,6 +115,8 @@ def test_agent_page_offers_opt_in_prior_import():
     assert 'user_key: "local"' in html
     assert "Import paused" in html
     assert 'id="priorDismiss"' in html
+    assert 'id="priorForget"' in html
+    assert "/forget" in html
     assert "settledPrior" in html
     assert "priorMuted" in html
     assert "/retract" in html

@@ -14,7 +14,14 @@ from app.memory.extractor import LlmMemoryExtractor, MockMemoryExtractor
 from app.memory.import_rollup import import_rollup_workstreams
 from app.memory.store import DuplicateTurnError
 from app.models.memory import MemoryPatch
-from app.memory.tenant import TenantError, note_owner, owner_of, resolve_user_key
+from app.memory.tenant import (
+    TenantError,
+    is_forgotten,
+    mark_forgotten,
+    note_owner,
+    owner_of,
+    resolve_user_key,
+)
 from app.memory.rollup import build_conversation_rollup
 from app.memory.sessions import ConversationStore
 from app.obs import correlation_id, decision_event, emit_decision
@@ -79,6 +86,11 @@ class TurnIn(BaseModel):
     conversation_id: str = Field(..., min_length=1, max_length=128)
     message: str = Field(..., min_length=1, max_length=8000)
     turn: int = Field(..., ge=0, le=1_000_000)
+    user_key: str = Field(default="local", max_length=128)
+
+
+class ForgetIn(BaseModel):
+    """Drop one prior chat from this user's catalog. The owner stamp stays."""
     user_key: str = Field(default="local", max_length=128)
 
 
@@ -171,9 +183,51 @@ def _read_tenant(request: Request, conversation_id: str, user_key: str) -> None:
     _guard_tenant(conversation_id.strip(), _user_key(request, user_key), claim=False)
 
 
-def _touch_catalog(conversation_id: str, *, user_key: str = "local") -> None:
-    """Best-effort H2 index update; never fails the turn. Namespaced by user_key."""
+def _conversation_forgotten(conversation_id: str) -> bool:
+    """Process cache, then the memory backend, so a second instance stays dropped."""
+    if is_forgotten(conversation_id):
+        return True
     try:
+        mem = store.memory_store(conversation_id)
+    except ValueError:
+        return False
+    reader = getattr(mem, "is_forgotten", None)
+    if not callable(reader):
+        return False
+    try:
+        dropped = bool(reader())
+    except Exception:
+        log.exception("forgotten_read_failed conversation_id=%s", conversation_id)
+        return True
+    if dropped:
+        mark_forgotten(conversation_id)
+    return dropped
+
+
+def _mark_conversation_forgotten(conversation_id: str) -> None:
+    mark_forgotten(conversation_id)
+    try:
+        mem = store.memory_store(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    writer = getattr(mem, "mark_forgotten", None)
+    if not callable(writer):
+        return
+    try:
+        writer()
+    except Exception as exc:
+        log.exception("forgotten_write_failed conversation_id=%s", conversation_id)
+        raise HTTPException(status_code=503, detail="tenant_unreadable") from exc
+
+
+def _touch_catalog(conversation_id: str, *, user_key: str = "local") -> None:
+    """Best-effort H2 index update; never fails the turn. Namespaced by user_key.
+
+    A forgotten chat is not put back on the shelf.
+    """
+    try:
+        if _conversation_forgotten(conversation_id):
+            return
         note_owner(conversation_id, user_key)
         eng = store.engine(conversation_id)
         mem = store.memory_store(conversation_id)
@@ -491,6 +545,26 @@ def retract_memory(
     if not result.ok:
         raise HTTPException(status_code=400, detail={"error": "retract_failed", "errors": result.errors})
     return {"ok": True, "id": item_id, "status": "retracted"}
+
+
+@app.post("/conversations/{conversation_id}/forget")
+def forget_conversation(conversation_id: str, body: ForgetIn, request: Request):
+    """Remove one catalog row. Other chats for this user stay. Another key is refused."""
+    uk = _user_key(request, body.user_key)
+    cid = conversation_id.strip()
+    _claim_tenant(cid, uk)
+    try:
+        removed = bool(catalog.forget(cid, user_key=uk))
+    except Exception as exc:
+        log.exception("catalog_forget_failed conversation_id=%s", cid)
+        raise HTTPException(status_code=503, detail="catalog_unreadable") from exc
+    _mark_conversation_forgotten(cid)
+    return {
+        "ok": True,
+        "removed": removed,
+        "conversation_id": cid,
+        "note": "Dropped from this user's catalog. The tenant stamp remains.",
+    }
 
 
 @app.get("/conversations/{conversation_id}/memory")

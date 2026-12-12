@@ -202,6 +202,17 @@ class ConversationCatalog:
         n = self.max_entries if limit is None else max(1, limit)
         return items[:n]
 
+    def forget(self, conversation_id: str, *, user_key: str = "local") -> bool:
+        """Drop one rollup. Other conversations for this user stay."""
+        uk = (user_key or "local").strip() or "local"
+        cid = (conversation_id or "").strip()
+        bucket = self._by_user.get(uk)
+        if not bucket or cid not in bucket:
+            return False
+        del bucket[cid]
+        self._save()
+        return True
+
     def get(
         self,
         conversation_id: str,

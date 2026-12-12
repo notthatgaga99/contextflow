@@ -17,6 +17,8 @@ _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$")
 
 # conversation_id -> user_key. Process-local ownership for live-rollup fallback.
 _owners: dict[str, str] = {}
+# Dropped from the catalog. The owner stamp stays so another key cannot claim it.
+_forgotten: set[str] = set()
 
 
 class TenantError(ValueError):
@@ -49,6 +51,17 @@ def owner_of(conversation_id: str) -> str | None:
     return _owners.get((conversation_id or "").strip())
 
 
+def mark_forgotten(conversation_id: str) -> None:
+    cid = (conversation_id or "").strip()
+    if cid:
+        _forgotten.add(cid)
+
+
+def is_forgotten(conversation_id: str) -> bool:
+    return (conversation_id or "").strip() in _forgotten
+
+
 def reset_owners() -> None:
     """Test helper. Production process restart clears this the same way."""
     _owners.clear()
+    _forgotten.clear()
