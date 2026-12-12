@@ -104,6 +104,18 @@ def test_http_archive_list_match_import_paused(h2_client):
     assert cat.get(src, user_key="u1") is not None
 
 
+def test_agent_page_offers_opt_in_prior_import():
+    """The shell may suggest a prior chat. Import stays a click, paused."""
+    from pathlib import Path
+
+    html = Path("app/api/static/index.html").read_text(encoding="utf-8")
+    assert 'id="priorImport"' in html
+    assert "/catalog/match" in html
+    assert "/import-rollup" in html
+    assert 'user_key: "local"' in html
+    assert "Import paused" in html
+
+
 def test_catalog_match_never_auto_imports(h2_client):
     client, api_main, _cat = h2_client
     src = "h2-src-match"

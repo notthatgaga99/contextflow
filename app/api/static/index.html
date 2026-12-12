@@ -134,6 +134,14 @@
       border-radius: 12px; padding: 0.55rem 0.7rem; font-family: var(--mono); font-size: 0.72rem;
     }
     .tool-card .name { color: var(--amber); font-weight: 500; margin-bottom: 0.25rem; }
+    .prior {
+      display: flex; align-items: center; gap: 0.6rem;
+      margin: 0.45rem 0.9rem 0; padding: 0.45rem 0.65rem;
+      border: 1px solid rgba(251, 191, 36, 0.35); background: var(--amber-dim);
+      border-radius: 10px; font-size: 0.82rem;
+    }
+    .prior[hidden] { display: none; }
+    .prior span { flex: 1; min-width: 0; }
     .composer {
       display: flex; gap: 0.5rem; padding: 0.75rem 0.9rem; border-top: 1px solid var(--line);
       background: rgba(10, 15, 26, 0.55);
@@ -218,6 +226,10 @@
 3) Type to revive, switch, or start new. Each turn shows bind → extract → short_term → tools → answer.
 Tools never replace the frozen binder.</div>
         </div>
+        <div class="prior" id="priorBar" hidden>
+          <span id="priorText">Prior chat</span>
+          <button class="chip-btn" type="button" id="priorImport">Import paused</button>
+        </div>
         <div class="composer">
           <input id="msg" placeholder="Ask across open threads — or start a new one…" autocomplete="off" />
           <button class="send-btn" id="send" type="button">Send</button>
@@ -271,6 +283,7 @@ Tools never replace the frozen binder.</div>
 
     let conversationId = "agent-" + Math.random().toString(36).slice(2, 10);
     let turn = 1, busy = false, deepIdx = 0, playing = false, lastTaskId = null, autoTools = true;
+    let priorSource = null;
     let memoryCache = null, toolsCatalog = [];
 
     const chat = document.getElementById("chat");
@@ -485,6 +498,7 @@ Tools never replace the frozen binder.</div>
         if (j.planes) renderPlanes(j.planes);
         if (j.task_id) await inspectThread(j.task_id);
         else await refreshThreads();
+        if (!playing) await suggestPrior(text);
         return true;
       } catch (e) {
         err.hidden = false;
@@ -492,6 +506,59 @@ Tools never replace the frozen binder.</div>
         addMsg("bot", "Agent turn failed — see error.");
         playing = false;
         return false;
+      } finally { setBusy(false); }
+    }
+    function hidePrior() {
+      priorSource = null;
+      document.getElementById("priorBar").hidden = true;
+    }
+    async function suggestPrior(text) {
+      hidePrior();
+      const q = (text || "").trim().slice(0, 240);
+      if (!q) return;
+      try {
+        const r = await fetch(
+          "/catalog/match?q=" + encodeURIComponent(q) + "&user_key=local&limit=3"
+        );
+        if (!r.ok) return;
+        const hit = ((await r.json()).matches || []).find(
+          m => m.conversation_id && m.conversation_id !== conversationId
+        );
+        if (!hit) return;
+        priorSource = hit.conversation_id;
+        const blurb = String(hit.blurb || hit.conversation_id).slice(0, 140);
+        document.getElementById("priorText").textContent =
+          "Prior chat · " + blurb + ". Import leaves those cards paused until you ask.";
+        document.getElementById("priorBar").hidden = false;
+      } catch (e) {}
+    }
+    async function importPrior() {
+      if (!priorSource || busy) return;
+      const src = priorSource;
+      err.hidden = true;
+      setBusy(true);
+      try {
+        const r = await fetch(
+          "/conversations/" + encodeURIComponent(conversationId) + "/import-rollup",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              source_conversation_id: src,
+              user_key: "local",
+              turn
+            })
+          }
+        );
+        const j = await r.json();
+        if (!r.ok) throw new Error((j.detail && JSON.stringify(j.detail)) || ("HTTP " + r.status));
+        const n = (j.imported || []).length;
+        addMsg("bot", "Imported " + n + " paused card" + (n === 1 ? "" : "s") + ". They stay paused until you ask for that thread.");
+        hidePrior();
+        await refreshThreads();
+      } catch (e) {
+        err.hidden = false;
+        err.textContent = String(e.message || e);
       } finally { setBusy(false); }
     }
     async function buildHistory() {
@@ -528,8 +595,10 @@ Tools never replace the frozen binder.</div>
       autoTools = !autoTools;
       e.target.textContent = "Auto-tools: " + (autoTools ? "on" : "off");
     };
+    document.getElementById("priorImport").onclick = () => importPrior();
     document.getElementById("newChat").onclick = () => {
       playing = false; deepIdx = 0; turn = 1; lastTaskId = null; memoryCache = null;
+      hidePrior();
       conversationId = "agent-" + Math.random().toString(36).slice(2, 10);
       chat.innerHTML = "";
       addMsg("bot", "New session. Warm-up optional. Binder + planes + tools ready.");

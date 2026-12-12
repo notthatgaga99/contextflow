@@ -4,13 +4,13 @@
 No routing. Writer validates. Structured `propose()` + schema.
 
 **Model:** `gemini-2.5-flash-lite` @ `contextflow-gagan-20261019` / `us-central1`
-**Calls:** 8 · **tokens** in=6241 out=581 · **est. USD** 0.000857 (within envelope: True)
+**Calls:** 8 · **tokens** in=6241 out=580 · **est. USD** 0.000856 (within envelope: True)
 
 ## Taxonomy (Vertex)
 
-```{'USEFUL': 9, 'EXTRACT_FAIL': 1, 'ABSTAIN_OK': 2}```
+```{'USEFUL': 10, 'ABSTAIN_OK': 2}```
 
-- Useful: **9**
+- Useful: **10**
 - Abstain OK: **2**
 - Wrong workstream: **0**
 
@@ -18,15 +18,15 @@ No routing. Writer validates. Structured `propose()` + schema.
 
 | | Ollama (`llama3.1:8b`) | Vertex |
 |---|---|---|
-| Useful | 2 | 9 |
-| Taxonomy | `{'EMPTY_FAIL': 8, 'USEFUL': 2, 'ABSTAIN_FAIL': 1, 'ABSTAIN_OK': 1}` | `{'USEFUL': 9, 'EXTRACT_FAIL': 1, 'ABSTAIN_OK': 2}` |
+| Useful | 2 | 10 |
+| Taxonomy | `{'EMPTY_FAIL': 8, 'USEFUL': 2, 'ABSTAIN_FAIL': 1, 'ABSTAIN_OK': 1}` | `{'USEFUL': 10, 'ABSTAIN_OK': 2}` |
 
 ## Revive-critical tokens after slice
 
 | ws | present | missing |
 |---|---|---|
 | A | 5, api.internal | — |
-| B | debian | 4 |
+| B | debian, 4 | — |
 | E | navy, peplum | — |
 
 ## Per-turn
@@ -42,7 +42,7 @@ No routing. Writer validates. Structured `propose()` + schema.
 | d07_B_debian | USEFUL | 1 | True | False |  |
 | d10_E_peplum | USEFUL | 1 | True | False |  |
 | d08_A_aud | USEFUL | 1 | True | False | deterministic_correction |
-| d09_B_4gi | EXTRACT_FAIL | 1 | True | False |  |
+| d09_B_4gi | USEFUL | 1 | True | False | omitted_unknown_supersedes:M1 |
 | d11_A_recall_abstain | ABSTAIN_OK | 0 | True | False | recall_only_no_new_assert |
 | d12_A_revive_abstain | ABSTAIN_OK | 0 | True | False | recall_only_no_new_assert |
 
