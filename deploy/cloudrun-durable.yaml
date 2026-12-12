@@ -78,7 +78,7 @@ spec:
               value: "6.5"
             # Seeds off for dynamic NEW path; set CF_SEED_E2E=1 only for seeded e2e harnesses.
             - name: CF_SEED_E2E
-              value: "1"
+              value: "0"
           resources:
             limits:
               memory: 512Mi
