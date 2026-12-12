@@ -13,6 +13,24 @@ switch workstreams and later say `fix that` without restating everything.
 The LLM **proposes**. ContextFlow **maintains state** and **decides** whether
 that proposal is safe to act on.
 
+## What it offers today (locked 2026-12-12)
+
+One working-memory switch for an assistant that juggles several jobs at once.
+
+| For the user | How it behaves |
+|---|---|
+| **Switch between jobs without restating** | Each message binds to one thread. The reply sees only that thread’s memory. If two threads are equally likely, it asks instead of guessing. |
+| **Corrections stick** | “Actually navy, not black” replaces the old value. The old one stays in history, out of the reply. |
+| **Quiet memory** | It keeps what you assert without asking. A small “Kept …” chip lets you drop a line with one click. Silence means keep. |
+| **Pick up an earlier chat** | When a new message overlaps an earlier chat, one line offers it, with the line you kept there. Import brings it in paused. Nothing merges on its own. |
+| **Not now / Forget** | Not now quiets suggestions for the session. Forget drops that one earlier chat for good. Your other chats stay. |
+| **Your memory is yours** | Each user key is its own namespace. A chat stamped by one key refuses every other key. |
+| **Survives restarts** | On Cloud Run, memory, threads, and the earlier-chat shelf live in Firestore. |
+
+**Live:** Cloud Run `contextflow-durable` (`us-central1`), image `ft11`, revision `contextflow-durable-00020-m4z`, authenticated invoke only, Vertex `gemini-2.5-flash-lite`. A new chat starts empty. **Warm-up history** on the page adds the four demo threads when you want them.
+
+**Locked:** the bar in `docs/STABILITY_FREEZE.md`. Next growth is parked in `docs/WEAVE_PLAN.md` and starts only on purpose, one slice at a time.
+
 ## Why ContextFlow?
 
 **What problem?**
@@ -158,6 +176,7 @@ Submission draft: `docs/SUBMISSION.md`.
 - `app/engine.py` — composition root (propose → resolve → gate → compile).
 - `app/router/` — proposal, referent, references, gate.
 - `app/context/compiler.py` — split / compact answer context.
-- `app/memory/` — in-memory registry (Firestore is an unused seam).
+- `app/memory/` — registry, memory store, writer, catalog, tenant stamp (in-memory or Firestore).
+- `app/api/main.py` and `app/api/static/index.html` — HTTP doors and the live page.
 - `eval/demo.py` — canonical $0 judge demo.
 - `docs/POC_FREEZE.md` — frozen architecture and allowed claims.
