@@ -25,6 +25,18 @@ def load_cases(path: Path | None = None) -> list[dict]:
     return rows
 
 
+def _ruled_lines(turns: list) -> list[str]:
+    guesses = [str(m) for m in turns if str(m).lower().startswith("hypothesis")]
+    fixes = [
+        str(m) for m in turns
+        if str(m).lower().startswith("correction") or "ruled out" in str(m).lower()
+    ]
+    if not fixes:
+        return []
+    guess = guesses[-1] if guesses else ""
+    return [f"{guess} — {fixes[-1]}"]
+
+
 def detect(_store, case) -> dict | None:
     """Score the case text with the deterministic linker. Abstain is a real answer."""
     from app.memory.rollup import WorkstreamRollup
@@ -41,6 +53,7 @@ def detect(_store, case) -> dict | None:
                 goal=text,
                 status="active",
                 open_loops=list(chat["turns"]),
+                ruled_out=_ruled_lines(chat["turns"]),
             ),
         ))
     probe = case["probe"]["cid"]

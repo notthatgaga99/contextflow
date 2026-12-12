@@ -146,11 +146,11 @@ def find_link(
         if link is not None:
             return link
     for cid, other in pairs:
-        link = _shared_thing(bound, cid, other, df=df, n_docs=n_docs, min_shared=min_shared)
+        link = _recurrence(bound, cid, other, df=df, n_docs=n_docs)
         if link is not None:
             return link
     for cid, other in pairs:
-        link = _recurrence(bound, cid, other, df=df, n_docs=n_docs)
+        link = _shared_thing(bound, cid, other, df=df, n_docs=n_docs, min_shared=min_shared)
         if link is not None:
             return link
     return None
@@ -196,9 +196,40 @@ def _shared_thing(bound, cid, other, *, df, n_docs, min_shared: int) -> WeaveLin
     )
 
 
+def _stem(tok: str) -> str:
+    if len(tok) > 4 and tok.endswith("s") and not tok.endswith("ss"):
+        return tok[:-1]
+    return tok
+
+
 def _recurrence(bound, cid, other, *, df, n_docs) -> WeaveLink | None:
-    """W4 fills this. Until then a repeated shape stays quiet."""
-    return None
+    lesson = [t for t in (other.ruled_out or []) if str(t).strip()]
+    settled = [t for t in (other.decisions or []) if str(t).strip()]
+    if not lesson and not settled:
+        return None
+    bound_toks = {_stem(t) for t in tokens(" ".join([bound.goal or "", *(bound.open_loops or [])]))}
+    other_toks = {_stem(t) for t in tokens(" ".join([other.goal or "", *(other.open_loops or [])]))}
+    if not bound_toks:
+        return None
+    shared = bound_toks & other_toks
+    overlap = len(shared) / len(bound_toks)
+    # Half the new hop, or one long shared word such as "evening".
+    # A single short leftover (hotel, 401) is not enough on its own.
+    if overlap < 0.5 and not any(len(t) >= 6 for t in shared):
+        return None
+    ruled = lesson[0] if lesson else ""
+    decision = settled[0] if settled else ""
+    there = f'ruled out "{ruled}"; settled "{decision}"'
+    return WeaveLink(
+        kind="recurrence",
+        here_id=bound.workstream_id,
+        there_cid=cid,
+        there_wid=other.workstream_id,
+        here_text=_quote(bound),
+        there_text=there,
+        there_title=other.title or other.goal,
+        score=overlap,
+    )
 
 
 def workstream_from_dict(raw: dict) -> WorkstreamRollup:

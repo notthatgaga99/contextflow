@@ -70,6 +70,8 @@ def _workstreams_from_payload(rollup: dict) -> list[WorkstreamRollup]:
                 facts=list(r.get("facts") or []),
                 entities=list(r.get("entities") or []),
                 procedures=list(r.get("procedures") or []),
+                ruled_out=list(r.get("ruled_out") or []),
+                slots=list(r.get("slots") or []),
                 last_active_turn=int(r.get("last_active_turn") or 0),
                 mention_turn=int(r.get("mention_turn") or 0),
                 item_count=int(r.get("item_count") or 0),
@@ -162,6 +164,9 @@ def import_rollup_workstreams(
         for i, text in enumerate(ws.procedures):
             if (text or "").strip():
                 patches.append(_patch("procedure", text.strip(), slot=f"import_procedure_{i}"))
+        for i, text in enumerate(getattr(ws, "ruled_out", []) or []):
+            if (text or "").strip():
+                patches.append(_patch("fact", f"ruled out earlier: {text.strip()}", slot=f"import_ruled_out_{i}"))
 
         imported.append({
             "source_workstream_id": src_id,
@@ -171,6 +176,7 @@ def import_rollup_workstreams(
             "seeded_items": (
                 len(ws.decisions) + len(ws.constraints) + len(ws.facts)
                 + len(ws.entities) + len(ws.procedures)
+                + len(getattr(ws, "ruled_out", []) or [])
             ),
         })
 

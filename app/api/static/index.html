@@ -535,8 +535,10 @@ Tools never replace the frozen binder.</div>
       weaveOpen = link;
       priorSource = link.there_cid;
       const title = link.there_title || link.there_cid;
-      document.getElementById("priorText").textContent =
-        "Connects to · " + title + ": \"" + link.there_text + "\" ↔ \"" + link.here_text + "\"";
+      const line = link.kind === "recurrence"
+        ? "Came up before · " + title + ": " + link.there_text
+        : "Connects to · " + title + ": \"" + link.there_text + "\" ↔ \"" + link.here_text + "\"";
+      document.getElementById("priorText").textContent = line;
       document.getElementById("priorImport").hidden = true;
       document.getElementById("priorForget").hidden = true;
       document.getElementById("priorOpen").hidden = false;

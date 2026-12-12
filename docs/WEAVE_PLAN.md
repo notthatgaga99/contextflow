@@ -1,6 +1,6 @@
 # Weave plan — connections a generic agent misses
 
-**Status: W0 gold set is in. W1 onward stays parked** until the next deliberate slice. Product lock remains `docs/STABILITY_FREEZE.md`.
+**Status: W0–W4 are in. W5 stays off** because recall after W4 is 0.682, above the 0.6 line that would justify a confirm model. **W6 is not deployed.** Live service remains image ft11, revision `contextflow-durable-00020-m4z`. Product lock remains `docs/STABILITY_FREEZE.md`.
 
 **Audience:** an executor model working one slice at a time. Read this whole file before touching code.
 **Starting point:** `main` at `98ba047`, live revision `contextflow-durable-00020-m4z` (ft11 image, seeds off).
@@ -36,8 +36,8 @@ Every weave output is **one line with two quoted pieces of evidence**, or nothin
 | W1 ruled-out ledger | Stops repeating dead ends inside a hop. Highest problem-solving gain | One kind, one render line | **Build** |
 | W2 cross-chat link finder | The core weave: non-obvious connection with evidence | One pure module + one GET | **Build** |
 | W3 tension (slot collision) | Catches contradictions early | Rides on W2 | **Build, inside W2's module** |
-| W4 recurrence plus lesson | "Last time you ruled out X" across chats | Rollup carries ruled-out lines | **Build** |
-| W5 LLM confirm | Pushes inference beyond token overlap | Paced calls, abstain path | **Only if W0 precision ≥ 0.8 without it and recall is the bottleneck** |
+| W4 recurrence plus lesson | "Last time you ruled out X" across chats | Rollup carries ruled-out lines | **Done** |
+| W5 LLM confirm | Pushes inference beyond token overlap | Paced calls, abstain path | **Not started.** Precision 1.0 and recall 0.682, so the condition (recall under 0.6) is not met |
 | Graph DB, entity resolution service, embeddings for links, auto "insights" panel, multi-hop L1 | Feels powerful, mostly noise | High | **Do not build** |
 
 ---
@@ -175,4 +175,5 @@ python -m eval.weave.run                                          # after W0
 |---|---|---|---|---|
 | W0 | 2026-12-12 | 9c1ba8e | n=28, precision undefined, recall 0, abstain_on_none 1.0, evidence_ok 1.0 | Stub detector abstains. 6 ruled_out, 6 link, 5 tension, 5 recurrence, 6 none. |
 | W1 | 2026-12-12 | ac3a3e4 | gold ruled_out surfaced >= 5/6; leak test 0 | Hypothesis plus same-slot correction. Retract restores the guess. |
-| W2–W3 | 2026-12-12 | this commit | precision 1.0, recall 0.591, abstain_on_none 1.0, evidence_ok 1.0, surfaced 13/22 | Link and tension. Recurrence still quiet, so recall stays under the later bar. |
+| W2–W3 | 2026-12-12 | 4400507 | precision 1.0, recall 0.591, abstain_on_none 1.0, evidence_ok 1.0, surfaced 13/22 | Link and tension. Recurrence still quiet, so recall stays under the later bar. |
+| W4 | 2026-12-12 | this commit | precision 1.0, recall 0.682, abstain_on_none 1.0, evidence_ok 1.0, surfaced 15/22. Recurrence 4/5. | Lesson line when half the new hop's words, or one word of 6+ letters, also names an earlier hop that has a ruled-out line or a decision. w20 stays quiet: the new hop says Lisbon and the lesson says Alfama, and "hotel" alone is too short. W5 not started. |

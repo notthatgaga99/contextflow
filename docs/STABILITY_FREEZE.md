@@ -27,3 +27,18 @@ All must be 0 for this freeze to be green.
 ## What reopening needs
 
 Change only for a field miss or a deliberate slice from `docs/WEAVE_PLAN.md`. Each reopening re-runs this bar and appends a new stamp here.
+
+## Stamp — 2026-12-12 weave W0–W4
+
+Deliberate weave slices, gate untouched. Not deployed. Live service is still `contextflow-durable-00020-m4z` (ft11, seeds off).
+
+| Check | Exit |
+|-------|------|
+| `pytest -m "trust or integration or h2 or organic"` (70 passed, 1 skipped) | 0 |
+| Product slices plus weave tests (32 passed) | 0 |
+| `python -m eval.discrimination.run_cases` (33/33) | 0 |
+| `python -m eval.organic.run` (6/6) | 0 |
+| `python -m eval.ten_workstream.catalog_revive` (4/4) | 0 |
+| `python -m eval.weave.run` (precision 1.0, recall 0.682, abstain 1.0, evidence_ok 1.0, surfaced 15/22) | 0 |
+
+W5 not started: recall is above 0.6. Recurrence gold is 4 of 5.
