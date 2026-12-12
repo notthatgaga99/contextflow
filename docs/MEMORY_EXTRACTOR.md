@@ -39,3 +39,4 @@ CONTROLLED SYNTHETIC / LOCAL OLLAMA results are **not** natural human-chat evide
 6. `LlmMemoryExtractor` drops unknown workstream ids and unanchored rows; empty/invalid JSON → no patches.
 7. Small local models often fail anchoring, supersession expression, and ambiguity fail-closed; do not weaken the writer to accommodate them.
 8. `MockLLM.generate` only echoes early prompt tokens and cannot prove answer quality from the full package.
+9. An invented `supersedes_id` is dropped before commit (`omitted_unknown_supersedes`). The slot is the condensation key; `_fill_supersedes` may attach a real peer. The writer still rejects an unknown id if one is passed through.

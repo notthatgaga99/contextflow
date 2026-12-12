@@ -764,6 +764,13 @@ class LlmMemoryExtractor:
             if any(_assertion_equivalent(row, item) for item in req.asserted_items):
                 notes.append("dropped_redundant_row")
                 continue
+            # LLMs invent predecessor ids. Drop those so Writer can still
+            # commit the new value and supersede by slot when a real peer exists.
+            known_item_ids = {i.id for i in req.asserted_items if i.id}
+            sid = str(row.get("supersedes_id") or "").strip()
+            if sid and sid not in known_item_ids:
+                notes.append(f"omitted_unknown_supersedes:{sid}")
+                row["supersedes_id"] = None
             _fill_supersedes(row, req.asserted_items)
             row.setdefault("source_turn", req.source_turn)
             row.setdefault("proposer", "extractor")

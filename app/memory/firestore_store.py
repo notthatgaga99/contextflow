@@ -89,6 +89,7 @@ class FirestoreMemoryStore:
 
     Path: conversations/{conversation_id}/memory/{item_id}
     Meta: conversations/{conversation_id}/meta/namespace
+    Tenant: conversations/{conversation_id}/meta/tenant
     Keys: conversations/{conversation_id}/idempotency/{key}
     """
 
@@ -131,6 +132,38 @@ class FirestoreMemoryStore:
 
     def _meta_ref(self) -> Any:
         return self._conv_ref().collection("meta").document("namespace")
+
+    def _tenant_ref(self) -> Any:
+        return self._conv_ref().collection("meta").document("tenant")
+
+    def tenant_key(self) -> str | None:
+        """Durable owner. Separate from namespace version so a stamp is not a write conflict."""
+        try:
+            self._reads += 1
+            snap = self._tenant_ref().get()
+            if not snap.exists:
+                return None
+            key = str((snap.to_dict() or {}).get("user_key") or "").strip()
+            return key or None
+        except StorageError:
+            raise
+        except Exception as exc:
+            raise StorageError(f"firestore_tenant_read_failed:{exc}") from exc
+
+    def set_tenant_key(self, user_key: str) -> None:
+        key = (user_key or "").strip()
+        if not key:
+            raise ValueError("invalid_user_key")
+        current = self.tenant_key()
+        if current == key:
+            return
+        if current:
+            raise ValueError("conversation_tenant_mismatch")
+        try:
+            self._writes += 1
+            self._tenant_ref().set({"user_key": key, "conversation_id": self.conversation_id})
+        except Exception as exc:
+            raise StorageError(f"firestore_tenant_write_failed:{exc}") from exc
 
     def _mem_col(self) -> Any:
         return self._conv_ref().collection("memory")

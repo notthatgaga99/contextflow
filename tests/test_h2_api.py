@@ -95,7 +95,7 @@ def test_http_archive_list_match_import_paused(h2_client):
     # Without bind SELECT, bind_and_expose must not ACT on paused-only import.
     r = client.post(
         "/bind",
-        json={"conversation_id": dst, "message": "hello", "turn": 1},
+        json={"conversation_id": dst, "message": "hello", "turn": 1, "user_key": "u1"},
     )
     assert r.status_code == 200
     bound = r.json()

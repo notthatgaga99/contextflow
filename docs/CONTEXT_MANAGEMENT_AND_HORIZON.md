@@ -43,7 +43,7 @@ Models are soft proposers. The harness decides what is allowed into the answer p
 | Opt-in import | `POST …/import-rollup`, `app/memory/import_rollup.py` | Paused cards + Writer seeds; never auto-merge |
 | Turn touch | after `POST /turn` | Catalog stays warm without polluting generate |
 
-Still open vs industry: auth/tenancy, extract quality, tool loop, vector/graph cold memory as optional compose, explicit cross-hop merge law (A∪B).
+Still open vs industry: IdP-grade auth (catalog namespace is `user_key` + `X-ContextFlow-User`, not authentication), vector/graph cold memory as optional compose, explicit cross-hop merge law (A∪B). Extract slots and the thin tool loop are in.
 
 ---
 
@@ -251,7 +251,7 @@ Tier A/B + opt-in import + soft match are **implemented**. Frozen routing (`gate
 | Layer | Today | Status |
 |---|---|---|
 | Within one chat | Workstream cards + asserted/superseded memory | Done (revive unit) |
-| Across chats | User-level catalog of rollups; opt-in import as paused | Done (file + Firestore) |
+| Across chats | Per-tenant catalog of rollups; opt-in import as paused | Done (file + Firestore). Header `X-ContextFlow-User` wins over query/body. A stamped conversation refuses a different key. Firestore memory stores the stamp at `conversations/{id}/meta/tenant` so a second instance sees it. This is a namespace, not an IdP. |
 | Soft suggest | `GET /catalog/match` — summaries only | Done (no auto-merge) |
 | Process | File JSON or Firestore `cf_catalog/{user}/entries/{cid}` | Done |
 
@@ -512,7 +512,7 @@ Not “feature parity with Cursor.” A credible bar:
 | Durable isolation | Per-user / per-conversation persistence | Partial (Firestore path; demo was in-memory) |
 | Eval that matches the claim | Interference / revive / wrong-ACT, not vanity LLM-judge only | Partial (controlled; need organic holdout later) |
 | Cross-session product | Last-N catalog + opt-in import | Design only |
-| Safety / tenancy | Auth, deletion, no cross-tenant bleed | Weak on public demo |
+| Safety / tenancy | Catalog namespace + no cross-tenant bleed on the HTTP door | Namespace shipped (`user_key`, header wins). Deletion/export and an IdP are still open. Cloud Run IAM authenticates the invoker. |
 | Cost story | Cheap answer model + compact package | Demonstrated directionally |
 | Honest claims | No overclaim vs organic chat | Documented — keep it |
 

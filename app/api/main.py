@@ -12,6 +12,7 @@ from app.context.working_set import WorkingContextBuilder
 from app.memory.catalog import catalog_backend, create_catalog
 from app.memory.extractor import LlmMemoryExtractor, MockMemoryExtractor
 from app.memory.import_rollup import import_rollup_workstreams
+from app.memory.tenant import TenantError, note_owner, owner_of, resolve_user_key
 from app.memory.rollup import build_conversation_rollup
 from app.memory.sessions import ConversationStore
 from app.obs import correlation_id, decision_event, emit_decision
@@ -76,6 +77,7 @@ class TurnIn(BaseModel):
     conversation_id: str = Field(..., min_length=1, max_length=128)
     message: str = Field(..., min_length=1, max_length=8000)
     turn: int = Field(..., ge=0, le=1_000_000)
+    user_key: str = Field(default="local", max_length=128)
 
 
 class ImportRollupIn(BaseModel):
@@ -87,9 +89,84 @@ class ImportRollupIn(BaseModel):
     turn: int = Field(default=0, ge=0, le=1_000_000)
 
 
-def _touch_catalog(conversation_id: str, *, user_key: str = "local") -> None:
-    """Best-effort H2 index update; never fails the turn."""
+def _user_key(request: Request, explicit: str | None = None) -> str:
+    """Tenant for this request. Header wins over query/body."""
     try:
+        return resolve_user_key(request.headers, explicit)
+    except TenantError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _durable_owner(conversation_id: str) -> str | None:
+    """Owner stamped on the memory store. Firestore keeps this across instances.
+
+    A failed read is not "unowned": that would let another tenant claim a chat
+    whose stamp we could not see.
+    """
+    cached = owner_of(conversation_id)
+    if cached:
+        return cached
+    try:
+        mem = store.memory_store(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    reader = getattr(mem, "tenant_key", None)
+    if not callable(reader):
+        return None
+    try:
+        key = reader()
+    except Exception as exc:
+        log.exception("tenant_read_failed conversation_id=%s", conversation_id)
+        raise HTTPException(status_code=503, detail="tenant_unreadable") from exc
+    if key:
+        note_owner(conversation_id, str(key))
+        return str(key)
+    return None
+
+
+def _guard_tenant(conversation_id: str, user_key: str, *, claim: bool) -> None:
+    """Refuse a different tenant. ``claim`` stamps an unowned conversation.
+
+    Reads (snapshot, non-write tools) do not claim: a probe must not
+    take ownership. Writes (turn, bind, archive, import, write tools) do.
+    The stamp is stored on the memory backend (process attribute, or
+    Firestore ``meta/tenant``) so a second instance sees the same owner.
+    """
+    existing = _durable_owner(conversation_id)
+    if existing is not None and existing != user_key:
+        raise HTTPException(status_code=403, detail="conversation_tenant_mismatch")
+    if not claim:
+        return
+    note_owner(conversation_id, user_key)
+    try:
+        mem = store.memory_store(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    writer = getattr(mem, "set_tenant_key", None)
+    if not callable(writer):
+        return
+    try:
+        writer(user_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="conversation_tenant_mismatch") from exc
+    except Exception as exc:
+        log.exception("tenant_write_failed conversation_id=%s", conversation_id)
+        raise HTTPException(status_code=503, detail="tenant_unreadable") from exc
+
+
+def _claim_tenant(conversation_id: str, user_key: str) -> None:
+    _guard_tenant(conversation_id, user_key, claim=True)
+
+
+def _read_tenant(request: Request, conversation_id: str, user_key: str) -> None:
+    """Read door: same tenant if stamped. Does not claim an unstamped chat."""
+    _guard_tenant(conversation_id.strip(), _user_key(request, user_key), claim=False)
+
+
+def _touch_catalog(conversation_id: str, *, user_key: str = "local") -> None:
+    """Best-effort H2 index update; never fails the turn. Namespaced by user_key."""
+    try:
+        note_owner(conversation_id, user_key)
         eng = store.engine(conversation_id)
         mem = store.memory_store(conversation_id)
         catalog.touch_from_live(
@@ -195,6 +272,7 @@ def health():
         "memory_backend": MEMORY_BACKEND,
         "memory_durable": MEMORY_DURABLE,
         "catalog_backend": CATALOG_BACKEND,
+        "tenant_header": "X-ContextFlow-User",
         "registry_durable": MEMORY_DURABLE,
         "multi_instance_safe": MEMORY_DURABLE,
         "config_ok": cfg["ok"],
@@ -223,10 +301,13 @@ def health():
 def turn(t: TurnIn, request: Request):
     """HTTP door → same ``bind_and_expose`` contract as in-process hosts."""
     corr = getattr(request.state, "correlation_id", correlation_id())
+    cid = t.conversation_id.strip()
+    uk = _user_key(request, t.user_key)
+    _claim_tenant(cid, uk)
     try:
         bound = bind_and_expose(
             store, extractor,
-            conversation_id=t.conversation_id.strip(),
+            conversation_id=cid,
             message=t.message,
             turn=t.turn,
         )
@@ -279,7 +360,7 @@ def turn(t: TurnIn, request: Request):
         demo_only=DEMO_ONLY,
         answer_status=answer_status,
     ))
-    _touch_catalog(bound.conversation_id)
+    _touch_catalog(bound.conversation_id, user_key=uk)
     return TurnOut(
         conversation_id=bound.conversation_id,
         transition=bound.transition,
@@ -316,10 +397,13 @@ def bind_only(t: TurnIn, request: Request):
     pause on ``interrupt=true`` (LangGraph-shaped hosts).
     """
     corr = getattr(request.state, "correlation_id", correlation_id())
+    cid = t.conversation_id.strip()
+    uk = _user_key(request, t.user_key)
+    _claim_tenant(cid, uk)
     try:
         bound = bind_and_expose(
             store, extractor,
-            conversation_id=t.conversation_id.strip(),
+            conversation_id=cid,
             message=t.message,
             turn=t.turn,
         )
@@ -331,7 +415,7 @@ def bind_only(t: TurnIn, request: Request):
             status_code=500,
             detail={"error": "bind_failed", "correlation_id": corr},
         ) from None
-    _touch_catalog(bound.conversation_id)
+    _touch_catalog(bound.conversation_id, user_key=uk)
     payload = bound.to_dict()
     payload["correlation_id"] = corr
     payload["demo_only"] = DEMO_ONLY
@@ -340,7 +424,12 @@ def bind_only(t: TurnIn, request: Request):
 
 
 @app.get("/conversations/{conversation_id}/tasks")
-def list_tasks(conversation_id: str):
+def list_tasks(
+    conversation_id: str,
+    request: Request,
+    user_key: str = Query(default="local", max_length=128),
+):
+    _read_tenant(request, conversation_id, user_key)
     try:
         eng = store.engine(conversation_id)
     except ValueError as exc:
@@ -359,8 +448,13 @@ def list_tasks(conversation_id: str):
 
 
 @app.get("/conversations/{conversation_id}/memory")
-def list_memory(conversation_id: str):
+def list_memory(
+    conversation_id: str,
+    request: Request,
+    user_key: str = Query(default="local", max_length=128),
+):
     """Working-memory inspector (not a raw dump of chat history)."""
+    _read_tenant(request, conversation_id, user_key)
     try:
         eng = store.engine(conversation_id)
         mem = store.memory_store(conversation_id)
@@ -450,8 +544,13 @@ def list_memory(conversation_id: str):
 
 
 @app.get("/conversations/{conversation_id}/rollup")
-def conversation_rollup(conversation_id: str):
+def conversation_rollup(
+    conversation_id: str,
+    request: Request,
+    user_key: str = Query(default="local", max_length=128),
+):
     """Structured condensation of open workstreams from asserted memory (not chat summary)."""
+    _read_tenant(request, conversation_id, user_key)
     try:
         eng = store.engine(conversation_id)
         mem = store.memory_store(conversation_id)
@@ -467,16 +566,19 @@ def conversation_rollup(conversation_id: str):
 @app.post("/conversations/{conversation_id}/archive")
 def archive_conversation(
     conversation_id: str,
+    request: Request,
     user_key: str = Query(default="local", max_length=128),
 ):
-    """Snapshot structured rollup into the last-N catalog (does not delete the live chat)."""
+    """Snapshot structured rollup into this tenant's last-N catalog."""
+    uk = _user_key(request, user_key)
+    _claim_tenant(conversation_id, uk)
     try:
         eng = store.engine(conversation_id)
         mem = store.memory_store(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     entry = catalog.touch_from_live(
-        eng.reg, mem, conversation_id=conversation_id.strip(), user_key=user_key,
+        eng.reg, mem, conversation_id=conversation_id.strip(), user_key=uk,
     )
     return {
         "ok": True,
@@ -488,13 +590,15 @@ def archive_conversation(
 
 @app.get("/catalog")
 def list_catalog(
+    request: Request,
     user_key: str = Query(default="local", max_length=128),
     limit: int | None = Query(default=None, ge=1, le=50),
 ):
-    """Last-N conversation index. Summaries only — not injected into generate()."""
-    entries = catalog.list(user_key=user_key, limit=limit)
+    """Last-N conversation index for this tenant. Summaries only — not generate()."""
+    uk = _user_key(request, user_key)
+    entries = catalog.list(user_key=uk, limit=limit)
     return {
-        "user_key": user_key,
+        "user_key": uk,
         "catalog_limit": catalog.max_entries,
         "catalog_backend": CATALOG_BACKEND,
         "count": len(entries),
@@ -506,19 +610,17 @@ def list_catalog(
 
 @app.get("/catalog/match")
 def match_catalog(
+    request: Request,
     q: str = Query(..., min_length=1, max_length=500),
     user_key: str = Query(default="local", max_length=128),
     limit: int = Query(default=3, ge=1, le=10),
 ):
-    """Tier C soft suggest: lexical match over rollup blurbs/titles.
-
-    Returns summaries only. Does **not** import or touch generate/L1.
-    Host/UI must call POST …/import-rollup after explicit consent.
-    """
-    hits = catalog.match(q, user_key=user_key, limit=limit)
+    """Tier C soft suggest inside one tenant. Summaries only — no import."""
+    uk = _user_key(request, user_key)
+    hits = catalog.match(q, user_key=uk, limit=limit)
     return {
         "query": q,
-        "user_key": user_key,
+        "user_key": uk,
         "catalog_backend": CATALOG_BACKEND,
         "count": len(hits),
         "matches": [
@@ -533,9 +635,11 @@ def match_catalog(
 @app.get("/catalog/{conversation_id}")
 def get_catalog_entry(
     conversation_id: str,
+    request: Request,
     user_key: str = Query(default="local", max_length=128),
 ):
-    entry = catalog.get(conversation_id, user_key=user_key)
+    uk = _user_key(request, user_key)
+    entry = catalog.get(conversation_id, user_key=uk)
     if entry is None:
         raise HTTPException(status_code=404, detail="catalog_entry_not_found")
     return {
@@ -547,8 +651,10 @@ def get_catalog_entry(
 
 
 @app.post("/conversations/{conversation_id}/import-rollup")
-def import_rollup(conversation_id: str, body: ImportRollupIn):
-    """Explicitly seed paused workstreams from a catalog entry or inline rollup."""
+def import_rollup(conversation_id: str, body: ImportRollupIn, request: Request):
+    """Opt-in import from this tenant's catalog. Never another tenant's live chat."""
+    uk = _user_key(request, body.user_key)
+    _claim_tenant(conversation_id, uk)
     try:
         eng = store.engine(conversation_id)
         writer = store.writer(conversation_id)
@@ -563,9 +669,12 @@ def import_rollup(conversation_id: str, body: ImportRollupIn):
                 status_code=400,
                 detail="source_conversation_id_or_rollup_required",
             )
-        entry = catalog.get(src, user_key=body.user_key)
+        entry = catalog.get(src, user_key=uk)
         if entry is None:
-            # Fall back to live conversation rollup if still in process memory.
+            # Live fallback only for a conversation this tenant already owns.
+            # A shared process must not let tenant B read tenant A's open cards.
+            if owner_of(src) != uk:
+                raise HTTPException(status_code=404, detail="source_not_found")
             try:
                 src_eng = store.engine(src)
                 src_mem = store.memory_store(src)
@@ -597,7 +706,7 @@ def import_rollup(conversation_id: str, body: ImportRollupIn):
                 "imported": result.imported,
             },
         )
-    _touch_catalog(conversation_id.strip(), user_key=body.user_key)
+    _touch_catalog(conversation_id.strip(), user_key=uk)
     return {
         "ok": True,
         "conversation_id": conversation_id,
@@ -611,9 +720,12 @@ def import_rollup(conversation_id: str, body: ImportRollupIn):
 @app.get("/conversations/{conversation_id}/working-context")
 def working_context(
     conversation_id: str,
+    request: Request,
     task_id: str = Query(..., min_length=1),
     referent_id: str | None = None,
+    user_key: str = Query(default="local", max_length=128),
 ):
+    _read_tenant(request, conversation_id, user_key)
     try:
         eng = store.engine(conversation_id)
         mem = store.memory_store(conversation_id)
@@ -643,11 +755,14 @@ def working_context(
 @app.get("/conversations/{conversation_id}/compact-notation")
 def compact_notation(
     conversation_id: str,
+    request: Request,
     task_id: str = Query(..., min_length=1),
     referent_id: str | None = None,
     query: str | None = None,
+    user_key: str = Query(default="local", max_length=128),
 ):
     """SHORT_TERM (L1) compact notation + plane diagnostics for a bound thread."""
+    _read_tenant(request, conversation_id, user_key)
     from app.context.working_memory_switch import assemble_bound_memory
     from app.memory.planes import plane_catalog
 
@@ -714,11 +829,13 @@ class AgentTurnIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000)
     turn: int = Field(..., ge=0, le=1_000_000)
     auto_tools: bool = True
+    user_key: str = Field(default="local", max_length=128)
 
 
 class ToolInvokeIn(BaseModel):
     conversation_id: str = Field(..., min_length=1, max_length=128)
     arguments: dict = Field(default_factory=dict)
+    user_key: str = Field(default="local", max_length=128)
 
 
 @app.get("/agent/tools")
@@ -734,23 +851,27 @@ def agent_tools():
 
 
 @app.post("/agent/tools/{tool_name}")
-def agent_tool_invoke(tool_name: str, body: ToolInvokeIn):
+def agent_tool_invoke(tool_name: str, body: ToolInvokeIn, request: Request):
     """Manual tool invoke. Write/search tools should pass the bound workstream_id.
 
     Does not re-bind. Prefer POST /agent/turn for the fail-closed loop.
+    A different tenant cannot invoke tools on a stamped conversation.
     """
     from app.agent.tools import TOOL_REGISTRY, invoke_tool
 
+    cid = body.conversation_id.strip()
+    uk = _user_key(request, body.user_key)
     args = dict(body.arguments or {})
-    args.setdefault("conversation_id", body.conversation_id)
+    args.setdefault("conversation_id", cid)
     # Fail-closed for write tools: workstream must exist (no invent).
     entry = TOOL_REGISTRY.get(tool_name)
+    _guard_tenant(cid, uk, claim=bool(entry and entry[0].category == "write"))
     if entry and entry[0].category == "write":
         wid = str(args.get("workstream_id") or "").strip()
         if not wid:
             raise HTTPException(status_code=400, detail="workstream_id_required")
         try:
-            eng = store.engine(body.conversation_id.strip())
+            eng = store.engine(cid)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if eng.reg.get(wid) is None:
@@ -769,10 +890,13 @@ def agent_turn(body: AgentTurnIn, request: Request):
     from app.agent.turn import run_agent_turn
 
     corr = getattr(request.state, "correlation_id", correlation_id())
+    cid = body.conversation_id.strip()
+    uk = _user_key(request, body.user_key)
+    _claim_tenant(cid, uk)
     try:
         payload = run_agent_turn(
             store, extractor,
-            conversation_id=body.conversation_id.strip(),
+            conversation_id=cid,
             message=body.message,
             turn=body.turn,
             auto_tools=body.auto_tools,
@@ -785,7 +909,7 @@ def agent_turn(body: AgentTurnIn, request: Request):
             status_code=500,
             detail={"error": "agent_turn_failed", "correlation_id": corr},
         ) from None
-    _touch_catalog(body.conversation_id.strip())
+    _touch_catalog(cid, user_key=uk)
     payload["correlation_id"] = corr
     payload["demo_only"] = DEMO_ONLY
     mode = resolve_llm_mode()
@@ -795,8 +919,14 @@ def agent_turn(body: AgentTurnIn, request: Request):
 
 
 @app.get("/agent/snapshot")
-def agent_snapshot(conversation_id: str = Query(..., min_length=1)):
-    """Full shell snapshot: threads + planes catalog + tool list."""
+def agent_snapshot(
+    request: Request,
+    conversation_id: str = Query(..., min_length=1),
+    user_key: str = Query(default="local", max_length=128),
+):
+    """Full shell snapshot for this tenant. Does not claim an unstamped chat."""
+    uk = _user_key(request, user_key)
+    _guard_tenant(conversation_id.strip(), uk, claim=False)
     from app.agent.tools import invoke_tool, list_tools
     from app.memory.planes import design_notes, plane_catalog
 
@@ -818,7 +948,13 @@ def agent_snapshot(conversation_id: str = Query(..., min_length=1)):
 
 
 @app.get("/task/{task_id}")
-def get_task(task_id: str, conversation_id: str = Query(..., min_length=1)):
+def get_task(
+    task_id: str,
+    request: Request,
+    conversation_id: str = Query(..., min_length=1),
+    user_key: str = Query(default="local", max_length=128),
+):
+    _read_tenant(request, conversation_id, user_key)
     try:
         eng = store.engine(conversation_id)
     except ValueError as exc:

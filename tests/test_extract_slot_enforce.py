@@ -177,6 +177,46 @@ def test_pipeline_passes_focus_on_continue():
     assert ttl and "5" in ttl[0].text
 
 
+def test_invented_supersedes_id_does_not_drop_mem_value():
+    """Density miss: LLM says supersedes M999; 4Gi must still commit on slot=mem."""
+    reg, store, writer = _auth_outfit()
+    reg.add(make_task(
+        "D", "CI docker", "fix OOM", ["raise memory"], ["docker", "oom", "mem"],
+    ))
+    prior = writer.commit([
+        MemoryPatch(
+            kind="decision", text="2Gi", source_turn=1,
+            workstream_id="D", slot="mem",
+        ),
+    ], turn=1)
+    assert prior.ok
+    real_id = prior.items[0].id
+
+    class JsonLLM:
+        def generate(self, prompt):
+            return json.dumps([{
+                "kind": "correction",
+                "text": "4Gi",
+                "workstream_id": "D",
+                "slot": "mem",
+                "supersedes_id": "M999-invented",
+            }])
+
+    out = apply_extraction(LlmMemoryExtractor(JsonLLM()), writer, ExtractRequest(
+        message="Docker step OOM was 2Gi — raise to 4Gi.",
+        source_turn=2,
+        open_workstreams=reg.open_tasks(),
+        asserted_items=store.asserted(),
+        focus_workstream_id="D",
+    ))
+    assert out.ok, out.errors
+    current = [i for i in store.asserted("D") if i.slot == "mem"]
+    assert len(current) == 1
+    assert current[0].text == "4Gi"
+    hist = [i for i in store.historical("D") if i.id == real_id]
+    assert hist and hist[0].status == "superseded"
+
+
 def test_deterministic_ttl_slot_correction():
     reg, store, writer = _auth_outfit()
     writer.commit([

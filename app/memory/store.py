@@ -49,6 +49,19 @@ class InMemoryMemoryStore:
         self._last_turn: Optional[int] = None
         self._last_item_ids: tuple[str, ...] = ()
         self._last_keys: tuple[str, ...] = ()
+        self._tenant_key: str | None = None
+
+    def tenant_key(self) -> str | None:
+        """Process-local owner. Firestore stores the same fact on meta/tenant."""
+        return self._tenant_key
+
+    def set_tenant_key(self, user_key: str) -> None:
+        key = (user_key or "").strip()
+        if not key:
+            raise ValueError("invalid_user_key")
+        if self._tenant_key and self._tenant_key != key:
+            raise ValueError("conversation_tenant_mismatch")
+        self._tenant_key = key
 
     def namespace_version(self) -> int:
         return self._version

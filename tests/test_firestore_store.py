@@ -233,3 +233,18 @@ def test_inmemory_still_behaves():
             provenance="t", proposer="system",
         )
         store.commit([other], 1, 1)
+
+
+def test_tenant_stamp_survives_a_new_store_instance():
+    """Owner lives on meta/tenant, not the namespace version and not process RAM."""
+    client = FakeFirestoreClient()
+    first = FirestoreMemoryStore("c-tenant", client=client)
+    assert first.tenant_key() is None
+    assert first.namespace_version() == 0
+    first.set_tenant_key("alice")
+    assert first.namespace_version() == 0
+    second = FirestoreMemoryStore("c-tenant", client=client)
+    assert second.tenant_key() == "alice"
+    second.set_tenant_key("alice")
+    with pytest.raises(ValueError, match="conversation_tenant_mismatch"):
+        second.set_tenant_key("bob")
