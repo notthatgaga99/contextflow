@@ -1,6 +1,6 @@
 # Weave plan — connections a generic agent misses
 
-**Status: parked.** The product is locked at `docs/STABILITY_FREEZE.md` (2026-12-12). Start a slice only by deliberate choice.
+**Status: W0 gold set is in. W1 onward stays parked** until the next deliberate slice. Product lock remains `docs/STABILITY_FREEZE.md`.
 
 **Audience:** an executor model working one slice at a time. Read this whole file before touching code.
 **Starting point:** `main` at `98ba047`, live revision `contextflow-durable-00020-m4z` (ft11 image, seeds off).
@@ -173,4 +173,4 @@ python -m eval.weave.run                                          # after W0
 
 | Slice | Date | Commit | Numbers | Note |
 |---|---|---|---|---|
-| | | | | |
+| W0 | 2026-12-12 | this commit | n=28, precision undefined, recall 0, abstain_on_none 1.0, evidence_ok 1.0 | Stub detector abstains. 6 ruled_out, 6 link, 5 tension, 5 recurrence, 6 none. |
