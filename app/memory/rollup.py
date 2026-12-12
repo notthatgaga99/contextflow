@@ -26,6 +26,7 @@ class WorkstreamRollup:
     constraints: list[str] = field(default_factory=list)
     facts: list[str] = field(default_factory=list)
     entities: list[str] = field(default_factory=list)
+    procedures: list[str] = field(default_factory=list)
     last_active_turn: int = 0
     mention_turn: int = 0
     item_count: int = 0
@@ -61,6 +62,16 @@ def _blurb_from_titles(tasks: list[Task], *, max_titles: int = 5) -> str:
         if len(titles) >= max_titles:
             break
     return " · ".join(titles)
+
+
+def _kept_snippet(rolls: list[WorkstreamRollup], *, limit: int = 72) -> str:
+    """One latest kept line so the prior-chat offer is not only the card title."""
+    for ws in rolls:
+        for text in list(ws.decisions) + list(ws.facts) + list(ws.procedures):
+            snippet = " ".join(str(text).split())
+            if snippet:
+                return snippet[:limit]
+    return ""
 
 
 def build_conversation_rollup(
@@ -104,6 +115,7 @@ def build_conversation_rollup(
                 constraints=list(proj.constraints),
                 facts=list(proj.facts),
                 entities=list(proj.entities),
+                procedures=list(proj.procedures)[:3],
                 last_active_turn=t.last_active_turn,
                 mention_turn=t.mention_turn,
                 item_count=len(proj.item_ids),
@@ -111,9 +123,15 @@ def build_conversation_rollup(
         )
 
     open_n = len(registry.open_tasks()) if hasattr(registry, "open_tasks") else len(rolls)
+    titles = _blurb_from_titles(tasks)
+    snippet = _kept_snippet(rolls)
+    if snippet and snippet.lower() not in titles.lower():
+        blurb = f"{titles} — {snippet}" if titles else snippet
+    else:
+        blurb = titles
     return ConversationRollup(
         conversation_id=cid,
         workstreams=rolls,
         open_count=open_n,
-        blurb=_blurb_from_titles(tasks),
+        blurb=blurb,
     )

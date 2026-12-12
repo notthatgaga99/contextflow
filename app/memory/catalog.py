@@ -85,6 +85,7 @@ def score_catalog_match(entry: "CatalogEntry", query: str) -> float:
             " ".join(str(x) for x in (ws.get("open_loops") or [])[:4]),
             " ".join(str(x) for x in (ws.get("decisions") or [])[:4]),
             " ".join(str(x) for x in (ws.get("facts") or [])[:4]),
+            " ".join(str(x) for x in (ws.get("procedures") or [])[:3]),
         ])
     blob = " ".join(parts).lower()
     hits = sum(1 for t in q_toks if t in blob)

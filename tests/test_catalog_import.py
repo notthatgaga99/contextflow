@@ -113,3 +113,28 @@ def test_catalog_file_persistence_roundtrip(tmp_path):
     assert got is not None
     assert got.blurb == "outfit · travel"
     assert got.rollup["open_count"] == 2
+
+
+def test_import_copies_a_kept_procedure():
+    reg = InMemoryRegistry()
+    reg.add(make_task("C", "Lisbon trip", "plan Lisbon trip", ["book hotel"], ["travel"]))
+    reg.mark_active("C", 1)
+    store = InMemoryMemoryStore(conversation_id="chat-a")
+    MemoryWriter(store, reg).commit([
+        MemoryPatch(
+            kind="procedure",
+            text="mid-range for 4 nights with parking near the center",
+            source_turn=1,
+            workstream_id="C",
+        ),
+    ], turn=1)
+    roll = build_conversation_rollup(reg, store, conversation_id="chat-a")
+    dst_reg = InMemoryRegistry()
+    dst_store = InMemoryMemoryStore(conversation_id="chat-b")
+    result = import_rollup_workstreams(
+        dst_reg, MemoryWriter(dst_store, dst_reg), roll.to_dict(), turn=0,
+    )
+    assert result.ok
+    new_id = result.imported[0]["new_workstream_id"]
+    texts = [i.text for i in dst_store.asserted(new_id)]
+    assert any("mid-range" in t for t in texts)

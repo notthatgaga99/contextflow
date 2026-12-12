@@ -55,3 +55,23 @@ def test_rollup_from_asserted_not_sibling_bleed():
     d = roll.to_dict()
     assert d["source"] == "asserted_memory"
     assert len(d["workstreams"]) == 2
+
+
+def test_rollup_carries_procedure_onto_the_offer_line():
+    reg = InMemoryRegistry()
+    c = make_task("C", "Lisbon trip", "plan Lisbon trip", ["book hotel"], ["travel"])
+    reg.add(c)
+    reg.mark_active("C", 1)
+    store = InMemoryMemoryStore(conversation_id="demo")
+    MemoryWriter(store, reg).commit([
+        MemoryPatch(
+            kind="procedure",
+            text="Book the Lisbon Alfama hotel mid-range for 4 nights with parking near the center.",
+            source_turn=1,
+            workstream_id="C",
+        ),
+    ], turn=1)
+    roll = build_conversation_rollup(reg, store, conversation_id="demo")
+    ws = roll.workstreams[0]
+    assert "mid-range" in ws.procedures[0]
+    assert "mid-range" in roll.blurb
